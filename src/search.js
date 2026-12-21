@@ -30,8 +30,11 @@ function readResults(html) {
       if (!title || !/^(?:\d+:)?\d{1,3}:\d\d$/.test(duration)) continue;
       const avatar = v.channelThumbnailSupportedRenderers?.channelThumbnailWithLinkRenderer?.thumbnail?.thumbnails?.[0]?.url
         || v.channelThumbnail?.thumbnails?.[0]?.url || '';
+      const owner=[v.ownerText,v.longBylineText,v.shortBylineText].find(x=>x?.runs?.[0]?.navigationEndpoint?.browseEndpoint);
+      const channelId=owner?.runs[0].navigationEndpoint.browseEndpoint.browseId;
       ids.add(v.videoId);
       list.push({id:v.videoId,title:title.slice(0,220),channel:(value(v.ownerText)||value(v.longBylineText)||value(v.shortBylineText)||'YouTube').slice(0,110),
+        channelId:/^UC[\w-]{22}$/.test(channelId)?channelId:'',
         duration,avatar:/^https:\/\/yt3\.(?:ggpht\.com|googleusercontent\.com)\//.test(avatar)?avatar:'',
         views:value(v.shortViewCountText) || value(v.viewCountText),date:value(v.publishedTimeText)});
     }

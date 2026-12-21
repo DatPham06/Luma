@@ -26,7 +26,7 @@ const prompts=['','Nhạc Việt Nam official MV','Lofi chill music for study','
 const nav=[['home','Trang chủ'],['compass','Khám phá'],['mark','Đã lưu'],['clock','Gần đây']];
 const main=$('main'), box=$('input'), sheet=$('dialog'), suggest=$('#suggest');
 const all=new Map(picks.map(v=>[v.id,v]));
-let db={saved:[],recent:[],queries:[],private:false,background:false}, page=0,topic=0,featured=0,sequence=0,
+let db={saved:[],recent:[],queries:[],hidden:[],blocked:[],private:false,background:false}, page=0,topic=0,featured=0,sequence=0,
     q='',results=[],error='',busy=false,timer=0,waiting,queue=[],activeVideo=null;
 const feed=createFeed();
 const stats={started:0,load:0,signals:null};
@@ -90,12 +90,29 @@ function hero(v,i) {
  const saved=isSaved(v.id);
  return '<article class="feature"><button data-play="'+v.id+'" aria-label="Phát '+esc(v.title)+'" class="cover">'+pic(v,i===0)+'<span class="badge">'+icon('spark',15)+'Nổi bật</span>'+
  '<span class="caption"><span><span class="title">'+esc(v.title)+'</span><small>'+esc(v.channel)+' &nbsp;·&nbsp; '+esc(v.duration)+'</small></span><span class="play">'+icon('play',22)+'</span></span></button>'+
+ '<button class="save feature-menu" aria-label="Tùy chọn video" data-menu="'+v.id+'">'+icon('more',19)+'</button>'+
  '<button class="save '+(saved?'saved':'')+'" aria-label="'+(saved?'Bỏ lưu':'Lưu video')+'" data-save="'+v.id+'">'+icon('mark',19)+'</button></article>';
 }
 const grid=list=>'<div class="grid">'+list.map(card).join('')+'</div>';
 const act=(id,name,label,style='')=>'<button class="'+style+'" data-action="'+id+'">'+(name?icon(name,18):'')+label+'</button>';
 const heading=(title,action='')=>'<div class="heading"><h2>'+esc(title)+'</h2>'+action+'</div>';
 const empty=(name,title,sub,btn)=>'<div class="empty">'+icon(name,42)+'<h2>'+esc(title)+'</h2><p>'+esc(sub)+'</p>'+btn+'</div>';
+function clockLabel(seconds){
+ const n=Math.floor(seconds),pad=n=>String(n).padStart(2,'0');
+ return (n>=3600?Math.floor(n/3600)+':'+pad(Math.floor(n/60)%60):Math.floor(n/60))+':'+pad(n%60);
+}
+function continueShelf(){
+ const list=db.recent.filter(v=>resumePoint(v)&&!hiddenVideo(v)).slice(0,12);
+ if(!list.length)return '';
+ return '<section class="continue">'+heading('Tiếp tục xem','<button data-page="3">Gần đây '+icon('arrow',16)+'</button>')+
+  '<div class="resume-row">'+list.map(v=>{
+   const at=resumePoint(v);
+   return '<div class="resume-item"><button data-play="'+v.id+'" aria-label="Tiếp tục '+esc(v.title)+' từ '+clockLabel(at)+'">'+
+    '<span class="thumb">'+pic(v)+'<small>'+clockLabel(at)+' / '+clockLabel(v.watch.length)+'</small>'+
+    '<i style="width:'+Math.min(100,100*at/v.watch.length)+'%"></i></span><span class="title">'+esc(v.title)+'</span></button>'+
+    '<button data-menu="'+v.id+'" aria-label="Tùy chọn video">'+icon('more',18)+'</button></div>';
+  }).join('')+'</div></section>';
+}
 // Khi tải thêm, giữ nguyên các thẻ và ảnh đang hiển thị.
 function feedTitle(){
  const action=feed.loading(topic)?'<span class="waiting"><span class="spinner"></span> Đang tải</span>':act('refresh','retry','Làm mới');
@@ -115,9 +132,11 @@ function render(){
   out='<div class="chips">'+topics.map((name,i)=>'<button data-topic="'+i+'" class="'+(topic===i?'selected':'')+'">'+name+'</button>').join('')+'</div>';
   const list=feed.rows(topic);
   const top=topic||list.length<2?[]:list.slice(0,Math.min(4,list.length-1));
+  featured=Math.min(featured,Math.max(0,top.length-1));
   if(top.length){
    out+='<div class="slides">'+top.map(hero).join('')+'</div><div class="dots">'+top.map((_,i)=>'<button data-dot="'+i+'" aria-label="Video nổi bật '+(i+1)+'" class="'+(featured===i?'active':'')+'"></button>').join('')+'</div>';
   }
+  if(!topic)out+=continueShelf();
   out+='<div class="feedtitle">'+feedTitle()+'</div>';
   out+=grid(list.slice(top.length))+feed.footer(topic);
  }else if(page===1){
@@ -192,19 +211,38 @@ function search(raw){
  if(!db.private){db.queries=[q,...db.queries.filter(s=>s!==q)].slice(0,8);feed.changed();persist()}
  render();window.scrollTo(0,0);
 }
-function play(id){
+function play(id,restart=false){
  if(activeVideo||!valid(all.get(id)))return;
  activeVideo=all.get(id);stats.started=performance.now();setBusy(true);
- send('play',{id,duration:activeVideo.duration||'',background:db.background})
+ const resume=restart?0:resumePoint(db.recent.find(v=>v.id===id));
+ send('play',{id,duration:activeVideo.duration||'',background:db.background,track:!db.private,resume})
 }
 function options(title,html) {
  $('#sheet').innerHTML=heading(title,'<button data-action="close" aria-label="Đóng">'+icon('close')+'</button>')+html;
  if(!sheet.open)sheet.showModal();
+ sheet.scrollTop=0;
 }
 function menu(v){
  let items=act('play','play','Phát video','action')+act('save','mark',isSaved(v.id)?'Bỏ lưu':'Lưu video','action')+act('copy','copy','Sao chép liên kết','action');
+ if(resumePoint(db.recent.find(x=>x.id===v.id)))items+=act('restart','retry','Xem từ đầu','action');
+ if(!db.hidden.some(x=>x.id===v.id))items+=act('hide','close','Không quan tâm','action');
+ if(channelKey(v)&&channelKey(v)!=='youtube'&&!db.blocked.some(x=>sameChannel(x,v)))
+  items+=act('block','guard','Không đề xuất kênh này','action');
  if(page===3)items+=act('remove','trash','Xóa khỏi lịch sử','action danger');
  sheet.dataset.id=v.id;options(v.title,items)
+}
+function preferenceChanged(){
+ feed.cancel();feed.changed();delete db.home;
+ persist();render();
+ if(page===0)feed.enter();
+}
+function hiddenItems(){
+ const rows=(list,kind)=>list.map((v,i)=>'<button class="action unhide" data-action="unhide" data-kind="'+kind+'" data-index="'+i+'"><span>'+
+   esc(kind==='blocked'?v.channel:v.title)+'</span><b>Bỏ ẩn</b></button>').join('');
+ options('Quản lý đề xuất','<p>Các mục đã ẩn vẫn có thể tìm kiếm, mở từ lịch sử hoặc danh sách đã lưu.</p>'+
+  (db.blocked.length?'<h3>Kênh đã ẩn</h3>'+rows(db.blocked,'blocked'):'')+
+  (db.hidden.length?'<h3>Video không quan tâm</h3>'+rows(db.hidden,'hidden'):'')+
+  (!db.hidden.length&&!db.blocked.length?'<p>Chưa có mục nào bị ẩn.</p>':''));
 }
 let release=null;
 function updatePanel(){
@@ -222,7 +260,8 @@ function audioPanel(){
 function settings(){
  const last=stats.load?'<p>Lần mở trình phát gần nhất mất '+(stats.load/1000).toFixed(1).replace(".",",")+' giây.'+(stats.signals===null?'':' Bộ lọc nhận diện '+stats.signals+' đợt có dấu hiệu quảng cáo.')+'</p>':'';
  options('Bộ lọc & quyền riêng tư',audioPanel()+'<div id="updates">'+updatePanel()+'</div>'+last+'<p>Luma lọc quảng cáo trên trang và che hình, tắt tiếng khi phát hiện quảng cáo trong trình phát. Một số đoạn có thể cần chờ. Bộ lọc có thể bỏ sót quảng cáo và không cắt tài trợ trong nội dung.</p><p>Từ khóa, ảnh thu nhỏ và video tải từ YouTube. Danh sách đã lưu và lịch sử của Luma nằm trên thiết bị này.</p>'+
- '<p>Trang chủ chọn chủ đề và tên kênh công khai dựa trên video đã mở, video đã lưu và từ khóa trong Luma. Khi tắt lưu lịch sử, Luma chỉ lấy đề xuất chung và không lưu danh sách đề xuất.</p>'+
+ act('manage','guard','Quản lý đề xuất','action')+
+ '<p>Luma dùng thời gian xem, kênh, video đã lưu và từ khóa để chọn đề xuất. Khi tắt lưu lịch sử, Luma ngừng ghi tiến độ, ẩn mục Tiếp tục xem và vẫn áp dụng các lựa chọn ẩn của bạn.</p>'+
  act('private','clock',db.private?'Bật lưu lịch sử':'Tắt lưu lịch sử','action')+act('clear','trash','Xóa lịch sử tìm kiếm và mở video','action danger'));
 }
 function suggestions(){
@@ -269,11 +308,26 @@ document.addEventListener('click',e=>{
  case 'cancel':box.value=q;$('#reset').hidden=!q;closeSuggestions();break;
  case 'retry':search(q);break;
  case 'play':play(id);break;
+ case 'restart':play(id,true);break;
+ case 'hide':{
+  const v=all.get(id);if(!v)break;
+  db.hidden.unshift({id,title:v.title});preferenceChanged();toast('Đã ẩn video khỏi đề xuất');break;
+ }
+ case 'block':{
+  const v=all.get(id);if(!v)break;
+  db.blocked.unshift({channel:v.channel,channelId:v.channelId||''});
+  preferenceChanged();toast('Đã ẩn đề xuất từ '+v.channel);break;
+ }
+ case 'manage':hiddenItems();break;
+ case 'unhide':{
+  const list=d.kind==='blocked'?db.blocked:db.hidden;
+  list.splice(+d.index,1);preferenceChanged();hiddenItems();break;
+ }
  case 'save':toggle(id);break;
  case 'copy':send('copy',{id});break;
  case 'remove':db.recent=db.recent.filter(v=>v.id!==id);feed.reset();persist();render();break;
  case 'private':searchCache.clear();db.private=!db.private;feed.reset();persist();render();toast(db.private?'Đã tắt lưu lịch sử':'Đã bật lưu lịch sử');break;
- case 'clear':options('Xóa toàn bộ lịch sử?','<p>Xóa từ khóa và video mở gần đây trong Luma trên máy này. Video đã lưu vẫn được giữ lại.</p>'+act('confirm','trash','Xóa lịch sử','action danger')+act('close',null,'Hủy','action'));break;
+ case 'clear':options('Xóa toàn bộ lịch sử?','<p>Xóa từ khóa, lịch sử, thời gian xem và tiến độ. Giữ lại video đã lưu và các mục đã ẩn.</p>'+act('confirm','trash','Xóa lịch sử','action danger')+act('close',null,'Hủy','action'));break;
  case 'confirm':searchCache.clear();db.queries=[];db.recent=[];feed.reset();persist();render();toast('Đã xóa lịch sử');break;
  }
 });
@@ -299,7 +353,9 @@ window.Luma={
     if(Array.isArray(data.queries))db.queries=data.queries.filter(s=>typeof s==='string').slice(0,8);
     db.private=!!data.private;
     db.background=data.background===true;
-    [...db.saved,...db.recent].forEach(v=>all.set(v.id,v))
+    if(Array.isArray(data.hidden))db.hidden=data.hidden.filter(valid);
+    if(Array.isArray(data.blocked))db.blocked=data.blocked.filter(v=>typeof v?.channel==='string'&&channelKey(v));
+    [...db.saved,...db.recent].forEach(({watch,...v})=>all.set(v.id,v))
    }
    feed.start(data?.home);
  },
@@ -317,7 +373,19 @@ window.Luma={
    render()
  },
  html(seq,html){try{this.found(seq,readResults(html),'')}catch(e){this.found(seq,[],e.message)}},
- filtered(count,report){
+ filtered(count,report,id,progress){
+   if(!db.private&&progress&&db.recent[0]?.id===id){
+     const item=db.recent[0];
+     item.watch=mergeWatch(item.watch,progress);
+     if(item.watch){
+       if(!item.duration)item.duration=clockLabel(item.watch.length);
+       feed.changed();persist();
+       if(page===0){
+         const before=window.scrollY;render();
+         if(before<100&&!topic)feed.enter();
+       }
+     }
+   }
    if(Number.isSafeInteger(count)&&count>=0)stats.signals=count;
    if(!db.background||!report)return;
    if(report.paused)stats.audio='Lần trước, video đã tạm dừng khi ở nền.';
@@ -331,7 +399,11 @@ window.Luma={
    if(!v)return;
    stats.load=performance.now()-stats.started;stats.signals=null;stats.audio='';
    if(!v.duration&&title){v.title=title;v.channel=channel||'YouTube'}
-   if(!db.private){db.recent=[v,...db.recent.filter(x=>x.id!==v.id)].slice(0,80);feed.changed();persist();if(page===3)render()}
+   if(!db.private){
+    const previous=db.recent.find(x=>x.id===v.id);
+    db.recent=[{...v,watch:previous?.watch},...db.recent.filter(x=>x.id!==v.id)].slice(0,80);
+    persist();if(page===3)render();
+   }
  },
  toast
 };

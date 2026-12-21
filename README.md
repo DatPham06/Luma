@@ -17,6 +17,15 @@ Nếu đã có `Luma.js` trong iCloud Drive → Scriptable, có thể thay đún
 - Khi mất mạng, bản cài sẵn hoặc bản đã xác minh vẫn khởi động. Xem và tìm video cần Internet. Nếu bản tải về bị hỏng hoặc lỗi khi khởi tạo, Luma thử bản dự phòng. Sau khi cập nhật, chọn **Dùng bản dự phòng** rồi mở lại để bỏ qua bản đang sử dụng.
 - Các thay đổi của chính trình khởi động hoặc khóa xác minh cần nhập lại gói cài đặt. Chỉ cài bản đầu tiên từ nguồn anh tin cậy. Mã cập nhật đã ký chạy với các quyền Scriptable cấp cho Luma.
 
+## Đề xuất và Tiếp tục xem từ 1.4.0
+
+- Tại **Trang chủ → Tất cả**, mục **Tiếp tục xem** hiển thị tối đa 12 video đang xem dở. Chạm ảnh để mở lại ở mốc đã lưu hoặc chọn **⋮ → Xem từ đầu**. Video dài cần phát ít nhất 5 giây. Với video ngắn, xem ít nhất 15% và đến mốc 3 giây là đủ. Video đã hết hoặc chỉ còn vài giây sẽ rời mục này.
+- Dùng **Xong** để đóng trình phát và lưu tiến độ. Thoát cưỡng bức Scriptable có thể làm mất tiến độ của lần xem vừa rồi. Những lượt mở từ phiên bản cũ vẫn có trong lịch sử, nhưng không có số liệu xem để khôi phục.
+- Luma ước tính số giây phát và tỷ lệ nội dung đã xem, loại khoảng tua, tạm dừng và những đoạn bộ lọc nhận diện là quảng cáo. Xem lại một đoạn tăng thời gian xem, phần nội dung trùng chỉ tính một lần vào tỷ lệ. Video bị đóng trước 5 giây và dưới 15% nội dung làm giảm điểm của kênh và chủ đề.
+- Trên trang Tất cả, Luma ưu tiên kênh thường xem và chủ đề yêu thích. Khi có đủ kết quả, mỗi nhóm 10 video gồm 7 từ nguồn yêu thích, 2 từ chủ đề liên quan và 1 từ nguồn khám phá. Khi dữ liệu ít, nguồn bị lỗi hoặc hết kết quả, Luma dùng những video khác còn có sẵn. Tỷ lệ này không áp dụng cho tìm kiếm, mục Tiếp tục xem và các tab chủ đề.
+- Chạm **⋮ → Không quan tâm** để ẩn một video, hoặc **Không đề xuất kênh này** để ẩn kênh. Khi thiếu mã kênh, Luma so khớp theo tên nên có thể ẩn cả kênh trùng tên. Vào **Bộ lọc bật → Quản lý đề xuất** để bỏ ẩn. Vẫn có thể tìm kiếm và xem các mục đã ẩn trong lịch sử hoặc thư viện.
+- **Tắt lưu lịch sử** sẽ ngừng ghi tiến độ, ẩn mục Tiếp tục xem và tắt cá nhân hóa theo lịch sử. **Xóa lịch sử** cũng xóa tiến độ. Hai tùy chọn này giữ nguyên các mục anh chủ động ẩn và video đã lưu.
+
 ## Nghe nền thử nghiệm từ 1.3.0
 
 1. Trong Luma 1.2.0, mở **Bộ lọc bật → Kiểm tra cập nhật**. Khi thấy thông báo đã tải, đóng Luma rồi chạy lại tập lệnh.

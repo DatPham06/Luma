@@ -9,7 +9,7 @@ const publicKey=crypto.createPublicKey({key:{kty:'OKP',crv:'Ed25519',x:read('key
 const inject=(s,t,v)=>{assert(s.includes(t),t);return s.replace(t,()=>v)};
 let home=inject(src('home.html'),'/*CSS*/',src('style.css'));
 home=inject(home,'/*PICKS*/[]',JSON.stringify(JSON.parse(src('picks.json'))).replace(/</g,'\\u003c'));
-home=inject(home,'/*APP*/',['search.js','feed.js','home.js'].map(src).join('\n'));
+home=inject(home,'/*APP*/',['search.js','preferences.js','feed.js','home.js'].map(src).join('\n'));
 const filter=src('filter.js').trim();
 let source=inject(src('runner.js'),"'__HTML__'",JSON.stringify(home));
 source=inject(source,"'__FILTER__'",JSON.stringify(filter));

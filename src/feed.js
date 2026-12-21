@@ -15,7 +15,7 @@ function createFeed() {
   // Chỉ dùng nội dung tự do để phân loại trên máy. Không gửi lại từ khóa cá nhân.
   const rules = [
     [5,/\b(java|spring|docker|kafka|redis|backend|sql|python|javascript|lap trinh|coding|programming|api|devops)\b/],
-    [4,/\b(roblox|game|gaming|minecraft|lien quan|valorant|free fire|genshin|lien minh|pubg|esports?)\b/],
+    [4,/\b(roblox|game|gaming|mixigaming|do mixi|minecraft|lien quan|valorant|free fire|genshin|lien minh|pubg|esports?)\b/],
     [2,/\b(lofi|lo fi|chill|study beats|synthwave)\b/],
     [3,/\b(du lich|travel|phuot|vlog|ha giang|kham pha viet nam)\b/],
     [6,/\b(bong da|football|soccer|the thao|highlights?|cau long|bong ro|tennis)\b/],
@@ -24,6 +24,7 @@ function createFeed() {
     [0,/\b(cong nghe|dien thoai|iphone|khoa hoc|am thuc|mon an|android)\b/]
   ];
   const specialties=[
+    [4,/\b(do mixi|mixigaming)\b/,'MixiGaming'],
     [4,/\broblox\b/,'Roblox Việt Nam'],[4,/\bminecraft\b/,'Minecraft sinh tồn Việt Nam'],
     [5,/\bspring\b/,'Spring Boot tiếng Việt'],[5,/\bjava\b/,'Java lập trình tiếng Việt'],
     [5,/\bpython\b/,'Lập trình Python tiếng Việt'],[5,/\bdocker\b/,'Docker tiếng Việt'],
@@ -41,33 +42,41 @@ function createFeed() {
   }
   function rows(t){
     const list=group(t).list;
-    if(list.length)return list;
-    return t?picks.filter(v=>v.topic===t):picks;
+    const pool=list.length?list:t?picks.filter(v=>v.topic===t):picks;
+    return pool.filter(v=>!hiddenVideo(v)&&!(!db.private&&db.recent.some(r=>r.id===v.id&&r.watch)));
   }
   function profile(){
-    const scores=new Map(), priority=[], channels=new Map();
+    const scores=new Map(), priority=[], channels=new Map(),skips=new Map(),avoided=new Map();
     function add(text,t,points,channel){
       const s=normalize(text);
       const spec=specialties.find(r=>r[1].test(s));
-      const key=spec?.[0]??(known(t)?t:classify(s));
+      const key=spec?.[0]??(known(t)?t:classify(s+' '+(channel||'')));
+      if(points<0){
+        if(known(key))skips.set(key,(skips.get(key)||0)+1);
+        if(channel)avoided.set(channel,(avoided.get(channel)||0)+1);
+      }
       if(known(key))scores.set(key,(scores.get(key)||0)+points);
-      if(spec)priority.push({t:key,q:spec[2],points});
+      if(spec&&points>0)priority.push({t:key,q:spec[2],points});
       if(channel&&channel!=='YouTube'&&channel.length<=70&&!/https?:|@|www\./i.test(channel)){
         const c=channels.get(channel)||{q:channel,t:key,points:0};
         c.points+=points;channels.set(channel,c);
       }
     }
     if(!db.private){
-      db.recent.slice(0,12).forEach((v,i)=>add(v.title,v.topic,9/(i+1),v.channel));
+      db.recent.slice(0,40).forEach((v,i)=>{
+        if(hiddenVideo(v))return;
+        const score=watchScore(v);
+        if(score)add(v.title,v.topic,score/(1+i/12),v.channel);
+      });
       db.queries.slice(0,6).forEach((s,i)=>add(s,null,7/(i+1)));
-      db.saved.slice(0,8).forEach((v,i)=>add(v.title,v.topic,4/(i+1),v.channel));
+      db.saved.filter(v=>!hiddenVideo(v)).slice(0,8).forEach((v,i)=>add(v.title,v.topic,4/(i+1),v.channel));
     }
-    return {topics:[...scores.keys()].sort((a,b)=>scores.get(b)-scores.get(a)),
-      special:priority.sort((a,b)=>b.points-a.points),
-      channels:[...channels.values()].sort((a,b)=>b.points-a.points)};
+    return {skips,avoided,topics:[...scores.keys()].filter(t=>scores.get(t)>0).sort((a,b)=>scores.get(b)-scores.get(a)),
+      special:priority.filter(x=>scores.get(x.t)>0).sort((a,b)=>b.points-a.points),
+      channels:[...channels.values()].filter(c=>c.points>0).sort((a,b)=>b.points-a.points)};
   }
-  function plan(t,g,more){
-    const p=profile(), batch=[], used=new Set(more?g.used:[]);
+  function plan(t,g,more,p){
+    const batch=[], used=new Set(more?g.used:[]);
     const add=(k,s)=>{
       if(!s||used.has(s))return;
       used.add(s);batch.push({t:k,q:s});
@@ -84,39 +93,59 @@ function createFeed() {
       add(t,topics[t]+' Việt Nam '+new Date().getFullYear());
       p.channels.filter(c=>c.t===t).forEach(c=>add(t,c.q));
     }else{
-      const priority=p.topics.slice(0,2);
-      if(p.special.length&&round%2===0)add(p.special[0].t,p.special[0].q);
-      if(p.channels.length)add(p.channels[0].t,p.channels[0].q);
-      for(const k of priority)topicQuery(k);
-      const mix=[1,3,4,0,7,2,5,6].filter(k=>!priority.includes(k));
-      const browse=i=>mix[(turn+i)%mix.length];
-      // Luôn có một nguồn khám phá ngoài sở thích quen thuộc.
-      if(!more&&batch.length>2)batch.splice(2);
-      for(let j=0;j<3;j++)for(let i=0;i<mix.length;i++)topicQuery(browse(i),j);
-      p.special.forEach(x=>add(x.t,x.q));
-      p.channels.slice(1,5).forEach(c=>add(c.t,c.q));
-      for(const k of priority)for(let j=1;j<3;j++)topicQuery(k,j);
+      const favorite=p.channels.find(c=>!used.has(c.q))||p.special.find(x=>!used.has(x.q));
+      if(favorite)add(favorite.t,favorite.q);
+      for(const k of p.topics)for(let i=0;i<3&&batch.length<2;i++)topicQuery(k,i);
+      if(batch.length<2)for(const c of p.channels){
+        if(batch.length>=2)break;
+        add(c.t,c.q+' video mới');
+      }
+      for(const k of p.topics){
+        if(batch.length>=2)break;
+        add(k,prompts[k]||variants[k][0]+' mới nhất');
+        if(batch.length<2)add(k,variants[k][0]+' hay nhất');
+      }
+      if(batch.length===1&&favorite)add(favorite.t,favorite.q+' video liên quan');
+      if(batch.length){
+        batch[0].bucket=0;
+        if(batch[1])batch[1].bucket=1;
+      }
+      const mix=[1,3,4,0,7,2,5,6].filter(k=>!p.topics.slice(0,2).includes(k));
+      const ordered=mix.map((_,i)=>mix[(turn+i)%mix.length])
+        .sort((a,b)=>(p.skips.get(a)||0)-(p.skips.get(b)||0));
+      for(let j=0;j<3;j++)for(const k of ordered)topicQuery(k,j);
+      if(batch[0]?.bucket===0){
+        for(const item of batch.slice(2))item.bucket=2;
+        return batch.slice(0,3);
+      }
     }
     return batch.slice(0,more?2:t?1:3);
   }
   function rank(job){
-    const seen=new Set(db.private?[]:db.recent.map(v=>v.id));
+    const seen=new Set(db.private?[]:db.recent.filter(v=>v.watch).map(v=>v.id));
     const old=new Set(job.before.map(v=>v.id));
     const chosen=new Set(job.more?old:[]);
-    const piles=job.batches.map(videos=>videos.map((v,i)=>{
+    const p=job.profile;
+    const piles=job.batches.map(({videos,bucket})=>videos.map((v,i)=>{
       const fresh=/giờ|phút|ngày|hour|minute|day/i.test(v.date||'');
-      return {v,weight:i+(old.has(v.id)?50:0)+(fresh?0:4)+Math.random()*3};
+      const penalty=12*(p.avoided.get(v.channel)||0)+4*(p.skips.get(v.topic)||0);
+      const boost=p.channels.find(c=>c.q===v.channel)?.points||0;
+      return {v,bucket,weight:i+(old.has(v.id)?50:0)+(fresh?0:4)+Math.random()*3+penalty-Math.min(12,boost)};
     }).sort((a,b)=>a.weight-b.weight));
-    const output=[],channels=new Map(),overflow=[];
+    const output=[],channels=new Map(),overflow=[],bins=[[],[],[]],deferred=[[],[],[]];
     // Trộn xen kẽ các nguồn, ưu tiên video chưa mở và nhiều kênh khác nhau.
     for(let i=0;i<32;i++)for(const pile of piles){
-      const v=pile[i]?.v;
-      if(!v||chosen.has(v.id)||seen.has(v.id))continue;
+      const item=pile[i],v=item?.v;
+      if(!v||chosen.has(v.id)||seen.has(v.id)||hiddenVideo(v))continue;
       chosen.add(v.id);
       const n=channels.get(v.channel)||0;
       channels.set(v.channel,n+1);
-      (n<3?output:overflow).push(v);
+      if(item.bucket!==undefined){
+        const bucket=p.channels.some(c=>c.q===v.channel)?0:item.bucket;
+        (n<3?bins:deferred)[bucket].push(v);
+      }else (n<3?output:overflow).push(v);
     }
+    if(!job.t&&job.personal)return mixRecommendations(bins.map((bin,i)=>bin.concat(deferred[i])));
     return output.concat(overflow);
   }
   function repaint(job,list){
@@ -145,9 +174,9 @@ function createFeed() {
     if(!source)return;
     clearTimeout(source.timeout);
     job.active.delete(seq);
-    const list=items.filter(valid).map(v=>({...v,topic:source.t??classify(v.title)}));
+    const list=items.filter(valid).map(v=>({...v,topic:classify(v.title+' '+v.channel)??source.t}));
     if(list.length){
-      job.batches[source.index]=list;
+      job.batches[source.index]={videos:list,bucket:source.bucket};
       job.g.used.push(source.q);
     }
     next(job);
@@ -192,12 +221,13 @@ function createFeed() {
       g.used=[];autoCount=0;
       if(manual)window.scrollTo(0,0);
     }
-    const todo=plan(t,g,more);
+    const preferences=profile(),todo=plan(t,g,more,preferences);
     if(!todo.length){
       g.exhausted=true;updateFeed();return;
     }
     g.exhausted=false;
-    const job={t,g,more,revision,todo:todo.map((s,index)=>({...s,index})),batches:[],active:new Map(),before:g.list};
+    const job={t,g,more,revision,profile:preferences,personal:todo[0].bucket===0,
+      todo:todo.map((s,index)=>({...s,index})),batches:[],active:new Map(),before:g.list};
     pending=job;
     if(main.querySelector('.feedtitle'))updateFeed();else render();
     next(job);
@@ -213,7 +243,7 @@ function createFeed() {
     cancel();groups.clear();
     if(!db.private&&cache&&Array.isArray(cache.list)&&Number.isFinite(cache.at)){
       const g=group(0);
-      g.list=cache.list.filter(valid).slice(0,56);g.at=cache.at;
+      g.list=cache.list.filter(v=>valid(v)&&!hiddenVideo(v)).slice(0,56);g.at=cache.at;
       db.home={list:g.list,at:g.at};
       for(const v of g.list)all.set(v.id,v);
     }

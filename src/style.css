@@ -38,6 +38,18 @@ main{padding:0 var(--gap)}
 .badge{display:flex;align-items:center;gap:6px;left:14px;font-size:11px;font-weight:700;padding:7px 11px;letter-spacing:.1px}
 .badge svg{color:#cebbff}
 .save{right:13px;width:38px;height:38px;top:12px}
+.feature-menu{right:58px}
+.continue .heading{margin:10px 0}
+.resume-row{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:none;padding-bottom:6px}
+.resume-item{position:relative;flex:0 0 min(62%,228px);min-width:0;scroll-snap-align:start}
+.resume-item button:first-child{display:block;width:100%;text-align:left}
+.resume-item .thumb{border-radius:12px}
+.resume-item .thumb small{font-size:11px;right:7px}
+.resume-item i{position:absolute;height:4px;background:#c6acff;bottom:0;left:0;border-radius:2px}
+.resume-item .title{font-size:14px;font-weight:600;margin:8px 26px 0 0}
+.resume-item button[data-menu]{position:absolute;right:-5px;top:0;margin-top:56.25%;width:32px;height:36px}
+#sheet .unhide span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#sheet .unhide b{font-size:13px;color:var(--accent);flex:none}
 .saved{color:var(--accent)}
 .saved svg{fill:currentColor}
 .caption{display:flex;position:absolute;z-index:1;bottom:17px;left:17px;right:17px;align-items:center;text-align:left;gap:14px}

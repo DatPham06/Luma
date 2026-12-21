@@ -1,11 +1,11 @@
 // Chỉ hoạt động bên trong cửa sổ xem. Không đọc tài khoản, cookie hay URL luồng video.
-function enableFilter(selectedID, listedDuration, background=false) {
+function enableFilter(selectedID, listedDuration, background=false, resume=0, track=false) {
   // WebKit có thể chạy script trước khi tạo phần tử HTML đầu tiên.
   if(!document.documentElement){
     const start=new MutationObserver(()=>{
       if(!document.documentElement)return;
       start.disconnect();
-      enableFilter(selectedID,listedDuration,background);
+      enableFilter(selectedID,listedDuration,background,resume,track);
     });
     start.observe(document,{childList:true});
     return false;
@@ -118,11 +118,46 @@ function enableFilter(selectedID, listedDuration, background=false) {
     for(const [v,was] of muted){if(v.isConnected && v.muted!==was)v.muted=was}
     muted.clear();
   }
+  // Lưu các đoạn phát liên tục. Tua và quảng cáo làm gián đoạn mẫu đo.
+  const progress={seconds:0,position:0,length:0,ranges:[],ended:false};
+  let sample=null,seekTo=track&&Number.isFinite(resume)&&resume>0?resume:0;
+  function measure(v,now){
+    if(!track)return;
+    if(!v||locked||transition||inAd||v.seeking||v.readyState<1||!duration()||
+       !Number.isFinite(v.duration)||v.duration<=0||Math.abs(v.duration-duration())>1.9){
+      sample=null;return;
+    }
+    if(seekTo&&v.readyState>=1){
+      const target=seekTo;seekTo=0;
+      if(target<v.duration-1&&Math.abs(v.currentTime-target)>0.5){
+        try{v.currentTime=target;sample=null;return}catch{if(v.readyState<3)seekTo=target}
+      }
+    }
+    const pos=v.currentTime,rate=v.playbackRate||1;
+    if(sample&&sample.video===v&&sample.src===v.currentSrc){
+      const delta=pos-sample.position,elapsed=(now-sample.at)/1000;
+      if(delta>0&&elapsed>0&&sample.rate>0&&delta<=elapsed*sample.rate+0.35){
+        progress.seconds+=Math.min(elapsed,delta/sample.rate);
+        const last=progress.ranges[progress.ranges.length-1];
+        if(last&&Math.abs(last[1]-sample.position)<0.05)last[1]=pos;
+        else progress.ranges.push([sample.position,pos]);
+        if(progress.ranges.length>100)progress.ranges.shift();
+        progress.position=pos;progress.length=v.duration;
+        progress.ended=v.ended||pos>=v.duration-0.5;
+      }
+    }
+    sample=v.paused||v.ended?null:{video:v,src:v.currentSrc,position:pos,at:now,rate};
+  }
+  if(track){
+    window.__lumaProgress=()=>progress;
+    for(const name of ['timeupdate','pause','ended','seeked','ratechange'])
+      document.addEventListener(name,e=>{if(e.target===prev)check()},true);
+  }
   function check(){
     if(closed)return;
     const p=locate();
     const video=p?.querySelector('video.html5-main-video,video')||document.querySelector('video');
-    if(!video&&!p)return;
+    if(!video&&!p){sample=null;return}
     const now=performance.now();
     if(video!==prev){
       prev=video;goodSince=0;
@@ -131,6 +166,7 @@ function enableFilter(selectedID, listedDuration, background=false) {
     const current=new URL(location.href).searchParams.get('v');
     transition=current!==selectedID;
     if(transition){
+      sample=null;
       const videos=Array.from(document.querySelectorAll('video'));
       for(const v of videos)if(!v.paused)v.pause();
       hide(videos,'Hãy quay lại Luma để chọn video khác.');return;
@@ -158,6 +194,7 @@ function enableFilter(selectedID, listedDuration, background=false) {
       if(!goodSince){goodSince=now;setTimeout(check,290)}
       if(now-goodSince>=280&&(hasLength||video?.paused||p?.classList.contains('ytp-error')))show();
     }
+    measure(video,now);
     if(locked&&now-stamp>300){stamp=now;zone()}
   }
   btn.onclick=()=>{const v=document.querySelector('#movie_player video,video');if(v){v.muted=true;v.play().catch(()=>setLabel('Không phát được video này.'))}};
@@ -268,6 +305,7 @@ function enableFilter(selectedID, listedDuration, background=false) {
   let releaseAudio;
   function closePlayer(){
     if(closed)return filterCount;
+    if(track)check();
     closed=true;clearTimeout(timer);cancelAnimationFrame(frame);watch.disconnect();
     releaseAudio?.();
     for(const v of document.querySelectorAll('video,audio')){v.pause();v.muted=true}
