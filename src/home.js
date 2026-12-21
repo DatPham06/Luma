@@ -26,7 +26,7 @@ const prompts=['','Nhạc Việt Nam official MV','Lofi chill music for study','
 const nav=[['home','Trang chủ'],['compass','Khám phá'],['mark','Đã lưu'],['clock','Gần đây']];
 const main=$('main'), box=$('input'), sheet=$('dialog'), suggest=$('#suggest');
 const all=new Map(picks.map(v=>[v.id,v]));
-let db={saved:[],recent:[],queries:[],private:false}, page=0,topic=0,featured=0,sequence=0,
+let db={saved:[],recent:[],queries:[],private:false,background:false}, page=0,topic=0,featured=0,sequence=0,
     q='',results=[],error='',busy=false,timer=0,waiting,queue=[],activeVideo=null;
 const feed=createFeed();
 const stats={started:0,load:0,signals:null};
@@ -194,7 +194,8 @@ function search(raw){
 }
 function play(id){
  if(activeVideo||!valid(all.get(id)))return;
- activeVideo=all.get(id);stats.started=performance.now();setBusy(true);send('play',{id,duration:activeVideo.duration||''})
+ activeVideo=all.get(id);stats.started=performance.now();setBusy(true);
+ send('play',{id,duration:activeVideo.duration||'',background:db.background})
 }
 function options(title,html) {
  $('#sheet').innerHTML=heading(title,'<button data-action="close" aria-label="Đóng">'+icon('close')+'</button>')+html;
@@ -212,9 +213,15 @@ function updatePanel(){
   (release.checking?'':act('update','retry','Kiểm tra cập nhật','action')+
    (release.canRestore?act('restore','back','Dùng bản dự phòng','action'):''));
 }
+function audioPanel(){
+ if(!release)return '';
+ const hint=db.background?'Phát video có tiếng, rồi chuyển ứng dụng hoặc khóa màn hình. Nếu âm thanh dừng, thử nhấn Phát trên màn hình khóa. Nút Xong sẽ dừng video.':'Cho phép Luma yêu cầu nghe tiếp khi khóa màn hình. iOS hoặc YouTube có thể tạm dừng video.';
+ return '<section class="audio-panel"><button role="switch" aria-checked="'+db.background+'" data-action="audio" aria-describedby="audio-help">Nghe nền <small>Thử nghiệm</small><i aria-hidden="true"></i></button>'+
+  '<p id="audio-help">'+hint+'</p>'+(db.background&&stats.audio?'<p role="status">'+esc(stats.audio)+'</p>':'')+'</section>';
+}
 function settings(){
  const last=stats.load?'<p>Lần mở trình phát gần nhất mất '+(stats.load/1000).toFixed(1).replace(".",",")+' giây.'+(stats.signals===null?'':' Bộ lọc nhận diện '+stats.signals+' đợt có dấu hiệu quảng cáo.')+'</p>':'';
- options('Bộ lọc & quyền riêng tư','<div id="updates">'+updatePanel()+'</div>'+last+'<p>Luma lọc quảng cáo trên trang và che hình, tắt tiếng khi phát hiện quảng cáo trong trình phát. Một số đoạn có thể cần chờ. Bộ lọc có thể bỏ sót quảng cáo và không cắt tài trợ trong nội dung.</p><p>Từ khóa, ảnh thu nhỏ và video tải từ YouTube. Danh sách đã lưu và lịch sử của Luma nằm trên thiết bị này.</p>'+
+ options('Bộ lọc & quyền riêng tư',audioPanel()+'<div id="updates">'+updatePanel()+'</div>'+last+'<p>Luma lọc quảng cáo trên trang và che hình, tắt tiếng khi phát hiện quảng cáo trong trình phát. Một số đoạn có thể cần chờ. Bộ lọc có thể bỏ sót quảng cáo và không cắt tài trợ trong nội dung.</p><p>Từ khóa, ảnh thu nhỏ và video tải từ YouTube. Danh sách đã lưu và lịch sử của Luma nằm trên thiết bị này.</p>'+
  '<p>Trang chủ chọn chủ đề và tên kênh công khai dựa trên video đã mở, video đã lưu và từ khóa trong Luma. Khi tắt lưu lịch sử, Luma chỉ lấy đề xuất chung và không lưu danh sách đề xuất.</p>'+
  act('private','clock',db.private?'Bật lưu lịch sử':'Tắt lưu lịch sử','action')+act('clear','trash','Xóa lịch sử tìm kiếm và mở video','action danger'));
 }
@@ -246,6 +253,11 @@ document.addEventListener('click',e=>{
  if(d.save)return toggle(d.save);
  if(d.menu)return menu(all.get(d.menu));
  if(!d.action)return;
+ if(d.action==='audio'){
+  db.background=!db.background;stats.audio='';persist();
+  btn.closest('.audio-panel').outerHTML=audioPanel();
+  $('#sheet [data-action=audio]').focus({preventScroll:true});return;
+ }
  if(d.action==='update'||d.action==='restore'){send(d.action);return}
  const id=sheet.dataset.id;
  if(sheet.open)sheet.close();
@@ -286,6 +298,7 @@ window.Luma={
     for(const key of ['saved','recent'])if(Array.isArray(data[key]))db[key]=data[key].filter(valid);
     if(Array.isArray(data.queries))db.queries=data.queries.filter(s=>typeof s==='string').slice(0,8);
     db.private=!!data.private;
+    db.background=data.background===true;
     [...db.saved,...db.recent].forEach(v=>all.set(v.id,v))
    }
    feed.start(data?.home);
@@ -304,12 +317,19 @@ window.Luma={
    render()
  },
  html(seq,html){try{this.found(seq,readResults(html),'')}catch(e){this.found(seq,[],e.message)}},
- filtered(count){if(Number.isSafeInteger(count)&&count>=0)stats.signals=count},
+ filtered(count,report){
+   if(Number.isSafeInteger(count)&&count>=0)stats.signals=count;
+   if(!db.background||!report)return;
+   if(report.paused)stats.audio='Lần trước, video đã tạm dừng khi ở nền.';
+   else if(report.progress)stats.audio='Lần trước, thời gian phát vẫn tăng khi Luma ở nền.';
+   else if(!report.playback&&!report.controls)stats.audio='Trình phát này không hỗ trợ các điều khiển nghe nền của Luma.';
+   else stats.audio='Chưa ghi nhận video phát tiếp khi ở nền.';
+ },
  opened(msg,title,channel){
    const v=activeVideo;activeVideo=null;setBusy(false);
    if(msg){toast(msg);return}
    if(!v)return;
-   stats.load=performance.now()-stats.started;stats.signals=null;
+   stats.load=performance.now()-stats.started;stats.signals=null;stats.audio='';
    if(!v.duration&&title){v.title=title;v.channel=channel||'YouTube'}
    if(!db.private){db.recent=[v,...db.recent.filter(x=>x.id!==v.id)].slice(0,80);feed.changed();persist();if(page===3)render()}
  },

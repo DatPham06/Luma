@@ -17,6 +17,15 @@ Nếu đã có `Luma.js` trong iCloud Drive → Scriptable, có thể thay đún
 - Khi mất mạng, bản cài sẵn hoặc bản đã xác minh vẫn khởi động. Xem và tìm video cần Internet. Nếu bản tải về bị hỏng hoặc lỗi khi khởi tạo, Luma thử bản dự phòng. Sau khi cập nhật, chọn **Dùng bản dự phòng** rồi mở lại để bỏ qua bản đang sử dụng.
 - Các thay đổi của chính trình khởi động hoặc khóa xác minh cần nhập lại gói cài đặt. Chỉ cài bản đầu tiên từ nguồn anh tin cậy. Mã cập nhật đã ký chạy với các quyền Scriptable cấp cho Luma.
 
+## Nghe nền thử nghiệm từ 1.3.0
+
+1. Trong Luma 1.2.0, mở **Bộ lọc bật → Kiểm tra cập nhật**. Khi thấy thông báo đã tải, đóng Luma rồi chạy lại tập lệnh.
+2. Kiểm tra số phiên bản và bật **Bộ lọc bật → Nghe nền**. Công tắc mặc định tắt và được lưu trên máy.
+3. Mở video, chạm Phát và bật tiếng. Chuyển sang ứng dụng khác hoặc khóa màn hình khi video đang phát. Giữ cửa sổ phát mở. Chạm **Xong** sẽ dừng video.
+4. Nếu video dừng, thử nút **Phát** trên màn hình khóa hoặc trong Trung tâm điều khiển nếu iOS hiển thị. Luma tôn trọng thao tác tạm dừng và không tự bật lại tiếng.
+
+Chế độ này yêu cầu WebView dùng Audio Session loại playback và đăng ký lệnh Phát, Tạm dừng qua Media Session khi có hỗ trợ. Scriptable, iOS hoặc YouTube có thể dừng video hoặc không hiện điều khiển. Video vẫn dùng dữ liệu mạng như khi xem. Khi đóng trình phát, vào **Bộ lọc bật** để xem trạng thái vừa ghi nhận. Thời gian phát tăng trong nền chưa xác nhận loa phát ra tiếng. Trạng thái này chỉ tồn tại trong phiên.
+
 ## Quyền riêng tư và giới hạn
 
 Lịch sử và video đã lưu nằm trên thiết bị. Luma gửi từ khóa tìm kiếm, tên kênh hoặc chủ đề để lấy đề xuất và yêu cầu tải ảnh, video đến YouTube. GitHub nhận yêu cầu kiểm tra cập nhật. Luma không yêu cầu đăng nhập Google hay GitHub. Có thể tắt hoặc xóa lịch sử qua **Bộ lọc bật**.

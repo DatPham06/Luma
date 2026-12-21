@@ -23,5 +23,5 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" --verify-tag --latest \
             --title "Luma $GITHUB_REF_NAME" \
-            --notes "Cài Luma.scriptable một lần trên iPhone. Các bản cập nhật đã ký sẽ tải tự động khi mở Luma. Xem README để biết cách khôi phục." \
+            --notes-file RELEASE.md \
             dist/Luma.scriptable dist/Luma-update.json dist/Luma.js

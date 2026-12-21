@@ -44,7 +44,7 @@ async function lookup(query,seq){
   }catch{msg='Kết nối YouTube bị gián đoạn. Hãy kiểm tra mạng và thử lại.'}
   if(running&&pending.delete(seq))replies.push([seq,items,msg]);
 }
-async function watch(id,duration){
+async function watch(id,duration,background){
   const player=new WebView();
   let ready=false;
   player.shouldAllowRequest=req=>{
@@ -61,7 +61,8 @@ async function watch(id,duration){
     await player.loadRequest(req);
     if(!running)return;
     ready=true;
-    const info=await player.evaluateJavaScript('('+filter+')('+JSON.stringify(id)+','+JSON.stringify(duration)+') && JSON.stringify([document.title.replace(/ - YouTube$/,""),document.querySelector("link[itemprop=name]")?.content||""])');
+    const args=JSON.stringify([id,duration,background]);
+    const info=await player.evaluateJavaScript('('+filter+')(...'+args+') && JSON.stringify([document.title.replace(/ - YouTube$/,""),document.querySelector("link[itemprop=name]")?.content||""])');
     if(!info)throw new Error('Chưa kích hoạt được bộ lọc');
     const [title,channel]=JSON.parse(info);
     await tell('opened','',title,channel);
@@ -70,8 +71,9 @@ async function watch(id,duration){
     if(running)await tell('opened','Không mở được trình phát có bộ lọc. Hãy thử lại.');
   }finally{
     try{
-      const count=await player.evaluateJavaScript('document.querySelectorAll("video,audio").forEach(v=>{v.muted=true;v.pause()});window.__lumaClose?.()??-1');
-      if(running&&Number.isSafeInteger(count)&&count>=0)await tell('filtered',count)
+      const result=await player.evaluateJavaScript('document.querySelectorAll("video,audio").forEach(v=>{v.muted=true;v.pause()});JSON.stringify([window.__lumaClose?.()??-1,window.__lumaAudioReport?.()])');
+      const [count,report]=JSON.parse(result);
+      if(running&&Number.isSafeInteger(count)&&count>=0)await tell('filtered',count,report)
     }catch{}
   }
 }
@@ -110,7 +112,7 @@ async function listen(){
           for(const id of command.ids)pending.delete(id);
           break;
         case 'play':
-          if(validID(command.id))await watch(command.id,String(command.duration||''));break;
+          if(validID(command.id))await watch(command.id,String(command.duration||''),command.background===true);break;
       }
     }catch{if(running)await tell('toast','Thao tác chưa hoàn tất. Hãy thử lại.')}
   }

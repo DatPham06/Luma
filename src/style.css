@@ -90,6 +90,15 @@ dialog::backdrop,#loading{background:#030308b8;backdrop-filter:blur(4px);-webkit
 #sheet .danger{color:#ff9898}
 #sheet .heading{margin-top:10px}
 #sheet .heading button{width:32px;color:#d3d1df}
+.audio-panel{margin:12px 0 16px;padding:6px 14px 12px;background:#252335;border:1px solid #403858;border-radius:16px}
+.audio-panel button{width:100%;min-height:46px;font-weight:600;gap:8px}
+.audio-panel small{font-size:11px;font-weight:500;color:#cfbaff}
+.audio-panel i{flex:none;margin-left:auto;background:#555462;width:44px;padding:3px;border-radius:18px}
+.audio-panel i::after{content:"";display:block;background:white;width:20px;height:20px;border-radius:50%}
+.audio-panel [aria-checked=true] i{background:var(--accent)}
+.audio-panel [aria-checked=true] i::after{transform:translateX(18px);background:#201632}
+#sheet .audio-panel p{font-size:13px;margin:2px 0 0}
+#sheet .audio-panel [role=status]{color:#d7c5ff;margin-top:8px}
 #status{position:fixed;bottom:calc(82px + var(--bottom));left:50%;transform:translateX(-50%);background:#f8f7ff;color:#15141c;border-radius:16px;padding:12px 18px;font-size:14px;font-weight:550;z-index:7;text-align:center;width:max-content;max-width:90%}
 .empty,#loading{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center}
 .empty{min-height:37vh;padding:30px}

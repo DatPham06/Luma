@@ -1,11 +1,11 @@
 // Chỉ hoạt động bên trong cửa sổ xem. Không đọc tài khoản, cookie hay URL luồng video.
-function enableFilter(selectedID, listedDuration) {
+function enableFilter(selectedID, listedDuration, background=false) {
   // WebKit có thể chạy script trước khi tạo phần tử HTML đầu tiên.
   if(!document.documentElement){
     const start=new MutationObserver(()=>{
       if(!document.documentElement)return;
       start.disconnect();
-      enableFilter(selectedID,listedDuration);
+      enableFilter(selectedID,listedDuration,background);
     });
     start.observe(document,{childList:true});
     return false;
@@ -177,14 +177,106 @@ function enableFilter(selectedID, listedDuration) {
       event.preventDefault();event.stopImmediatePropagation();
     }
   },true);
+  // Scriptable chỉ cung cấp WebView. iOS quyết định có duy trì phát khi khóa máy.
+  function listenInBackground(){
+    const report={playback:false,controls:false,progress:false,paused:false};
+    window.__lumaAudioReport=()=>({...report});
+    let audio,session,originalType,tracking=null;
+    try{audio=navigator.audioSession;originalType=audio?.type}catch{}
+    try{session=navigator.mediaSession}catch{}
+    function requestPlayback(){
+      if(!audio||closed)return;
+      try{
+        if(audio.type!=='playback')audio.type='playback';
+        report.playback=audio.type==='playback';
+      }catch{}
+    }
+    function current(){
+      if(closed||transition||!prev?.isConnected||prev.ended)return null;
+      return new URL(location.href).searchParams.get('v')===selectedID?prev:null;
+    }
+    function state(){
+      const v=current();
+      if(!session)return;
+      try{session.playbackState=!v?'none':v.paused?'paused':'playing'}catch{}
+    }
+    // Dùng đúng phần tử video đang được lọc. Chỉ tiếp tục video đã dừng
+    // khi có lệnh Phát rõ ràng, kể cả sau cuộc gọi hoặc tháo tai nghe.
+    async function resume(){
+      check();
+      const v=current();
+      if(!v||!v.paused||locked||inAd||v.muted||v.volume===0)return;
+      requestPlayback();
+      try{await v.play()}catch{}
+      state();
+    }
+    function pause(){current()?.pause();state()}
+    const actions={play:resume,pause,stop:pause};
+    function bind(){
+      if(!session)return;
+      for(const [name,handler] of Object.entries(actions)){
+        try{
+          session.setActionHandler(name,handler);
+          if(name==='play')report.controls=true;
+        }catch{}
+      }
+    }
+    function mediaEvent(event){
+      if(closed||event.target!==prev)return;
+      const v=current();
+      if(event.type==='playing'&&v&&!locked){requestPlayback();bind()}
+      if(document.hidden&&tracking?.video===v){
+        if(event.type==='pause')report.paused=true;
+        if(event.type==='playing'){report.paused=false;tracking.time=v.currentTime}
+      }
+      if(event.type==='seeking'||event.type==='emptied')tracking=null;
+      state();
+    }
+    function visibility(){
+      if(closed)return;
+      check();
+      const v=current();
+      tracking=null;
+      if(document.hidden&&v&&!v.paused&&!v.muted&&v.volume>0&&!locked){
+        requestPlayback();bind();
+        report.progress=false;report.paused=false;
+        tracking={video:v,time:v.currentTime};
+      }
+      state();
+    }
+    function progress(event){
+      if(!tracking||!document.hidden||locked||event.target!==tracking.video)return;
+      const v=current();
+      if(v===tracking.video&&!v.paused&&!v.seeking&&!v.muted&&v.volume>0&&v.currentTime-tracking.time>=2){
+        report.progress=true;
+      }
+    }
+    const events=['playing','pause','ended','emptied','seeking'];
+    for(const name of events)document.addEventListener(name,mediaEvent,true);
+    document.addEventListener('visibilitychange',visibility,true);
+    document.addEventListener('timeupdate',progress,true);
+    requestPlayback();bind();state();
+    return ()=>{
+      for(const name of events)document.removeEventListener(name,mediaEvent,true);
+      document.removeEventListener('visibilitychange',visibility,true);
+      document.removeEventListener('timeupdate',progress,true);
+      for(const name of Object.keys(actions))try{session?.setActionHandler(name,null)}catch{}
+      state();
+      try{if(audio&&originalType&&audio.type==='playback')audio.type=originalType}catch{}
+    };
+  }
+  let releaseAudio;
   function closePlayer(){
+    if(closed)return filterCount;
     closed=true;clearTimeout(timer);cancelAnimationFrame(frame);watch.disconnect();
+    releaseAudio?.();
     for(const v of document.querySelectorAll('video,audio')){v.pause();v.muted=true}
     return filterCount;
   }
   window.addEventListener('pagehide',closePlayer,{once:true});
   window.__lumaClose=closePlayer;
   tick();
+  if(background)releaseAudio=listenInBackground();
   window.__lumaInstalled=true;
   return true;
 }

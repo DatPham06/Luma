@@ -1,4 +1,5 @@
 const assert=require('node:assert/strict'),fs=require('node:fs');
+const vm=require('node:vm');
 const read=f=>fs.readFileSync('dist/'+f,'utf8');
 const script=JSON.parse(read('Luma.scriptable')).script;
 assert.equal(script,read('Luma.js'));
@@ -6,6 +7,43 @@ const live=read('Luma-update.json'),packet=JSON.parse(live);
 const AsyncFunction=(async()=>{}).constructor;
 const Data={fromString:s=>({getBytes:()=>Buffer.from(s)}),fromBase64String:s=>({getBytes:()=>Buffer.from(s,'base64')})};
 const previous=script.replace("const bundledVersion='"+packet.version+"';","const bundledVersion='0.0.0';");
+async function testAudio(enabled,support=true){
+  const actions={},events={},audio={type:'auto'},session={setActionHandler(k,f){actions[k]=f}};
+  const el=()=>({style:{},append(){},appendChild(){},setAttribute(){},removeAttribute(){}});
+  const video={...el(),duration:120,volume:1,muted:false,paused:false,isConnected:true,currentTime:3,
+    play(){this.paused=false;return Promise.resolve()},pause(){this.paused=true}};
+  const player={isConnected:true,querySelector:()=>video,querySelectorAll:()=>[],matches:()=>false,
+    getBoundingClientRect:()=>({height:0})};
+  const doc={
+    documentElement:el(),createElement:el,getElementById:()=>player,
+    querySelector:()=>null,querySelectorAll:()=>[video],
+    addEventListener(name,fn){(events[name]??=[]).push(fn)},
+    removeEventListener(name,fn){events[name]=events[name].filter(f=>f!==fn)}
+  };
+  const env={document:doc,window:{addEventListener(){}},location:new URL('https://m.youtube.com/watch?v=abcdefghijk'),
+    URL,performance,setTimeout(){},clearTimeout(){},cancelAnimationFrame(){},
+    MutationObserver:class{observe(){}disconnect(){}},navigator:support?{audioSession:audio,mediaSession:session}:{}};
+  const fire=name=>events[name]?.forEach(fn=>fn({type:name,target:video}));
+  const install=vm.runInNewContext('('+read('Filter.js')+')',env);
+  assert(install('abcdefghijk','2:00',enabled));
+  assert.equal(audio.type,enabled&&support?'playback':'auto');
+  if(enabled&&support){
+    assert.equal(session.playbackState,'playing');
+    doc.hidden=true;fire('visibilitychange');
+    video.currentTime+=3;fire('timeupdate');
+    assert(env.window.__lumaAudioReport().progress);
+    actions.pause();fire('pause');
+    assert(video.paused&&env.window.__lumaAudioReport().paused);
+    doc.hidden=false;fire('visibilitychange');assert(video.paused);
+    video.muted=true;await actions.play();assert(video.paused&&video.muted);
+    video.muted=false;await actions.play();assert(!video.paused);
+    actions.pause();player.matches=()=>true;
+    await actions.play();assert(video.paused&&video.muted);
+  }else assert.deepEqual(actions,{});
+  env.window.__lumaClose();
+  assert(video.paused&&video.muted);assert.equal(audio.type,'auto');
+  if(enabled&&support){assert.equal(actions.play,null);assert.equal(session.playbackState,'none')}
+}
 const files=new Map([['Luma-library-v1.json','{"saved":[],"queries":["test"]}']]);
 const FileManager={local:()=>({
   libraryDirectory:()=>'',documentsDirectory:()=>'',joinPath:(_,s)=>s,fileExists:p=>files.has(p),
@@ -36,6 +74,8 @@ async function session(code,body,commands=[]){
   assert(done);return events;
 }
 (async()=>{
+  await testAudio(false);await testAudio(true,false);await testAudio(true);
+  console.log('PASS · audio opt-in, unsupported APIs, remote controls, mute, ad guard and cleanup');
   const slot='Luma-ota-a.json';
   const tamper=JSON.stringify({...packet,source:packet.source+'\n// edited'});
   assert.match((await session(previous,tamper)).at(-1).message,/Không xác minh/);
